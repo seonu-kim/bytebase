@@ -2,6 +2,7 @@
 package config
 
 import (
+	"net/netip"
 	"sync/atomic"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -27,6 +28,9 @@ type Profile struct {
 	SaaS bool
 	// MetricsRemoteAccess allows non-loopback clients to scrape /metrics.
 	MetricsRemoteAccess bool
+	// TrustedProxies lists the networks whose forwarding headers audit believes
+	// for the caller IP. Empty believes the headers from every peer.
+	TrustedProxies []netip.Prefix
 	// Stripe configuration for SaaS subscription purchase. Only used when SaaS is true.
 	StripeAPISecret     string
 	StripeWebhookSecret string

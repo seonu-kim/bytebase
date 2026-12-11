@@ -6,7 +6,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
+
+	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -198,10 +202,10 @@ func mcpDelegationAttrs(d *storepb.MCPDelegation) []slog.Attr {
 	return attrs
 }
 
-// Caller-IP headers, in the precedence every audit path reads them: X-Real-IP
-// is what a reverse proxy sets and is a single value, X-Forwarded-For is the
-// standard one and can carry a client-supplied list. Both are
-// client-controllable on a direct connection.
+// Caller-IP headers. X-Real-IP is what a reverse proxy sets and is a single
+// value, X-Forwarded-For is the standard one and can carry a client-supplied
+// list. Both are client-controllable on a direct connection; ResolveCallerIP
+// describes when each is believed.
 const (
 	HeaderRealIP       = "X-Real-IP"
 	headerForwardedFor = "X-Forwarded-For"
@@ -216,13 +220,121 @@ func CallerIPFromHeaders(header http.Header) string {
 	return header.Get(headerForwardedFor)
 }
 
-// CallerIP resolves who made an HTTP request: the forwarding headers if
-// present, otherwise the peer address.
-func CallerIP(r *http.Request) string {
-	if ip := CallerIPFromHeaders(r.Header); ip != "" {
-		return ip
+// CallerIP resolves who made an HTTP request. See ResolveCallerIP.
+func CallerIP(r *http.Request, trustedProxies []netip.Prefix) string {
+	return ResolveCallerIP(r.Header, r.RemoteAddr, trustedProxies)
+}
+
+// ResolveCallerIP resolves who made a request from its forwarding headers and
+// the address of the peer that connected.
+//
+// With no trusted proxies, the headers win whenever they are set, X-Real-IP
+// first. Any client can set them, so the result is what the client claims.
+//
+// With trusted proxies, the headers are read only when the peer is a trusted
+// proxy; any other peer is recorded by its own address. From a trusted peer,
+// X-Forwarded-For is walked from the right past trusted hops to the first
+// untrusted one, so entries a client prepended are ignored. X-Real-IP is read
+// only when X-Forwarded-For is absent, because many proxies append to
+// X-Forwarded-For but pass a client's X-Real-IP through untouched.
+//
+// Loopback peers are always trusted: the REST gateway reaches the gRPC
+// handlers over loopback and appends the peer it saw to X-Forwarded-For. An
+// empty peer address is an in-process request, whose headers the server set
+// itself.
+func ResolveCallerIP(header http.Header, peerAddr string, trustedProxies []netip.Prefix) string {
+	peer := StripPort(peerAddr)
+	if len(trustedProxies) == 0 {
+		if ip := CallerIPFromHeaders(header); ip != "" {
+			return ip
+		}
+		return peer
 	}
-	return StripPort(r.RemoteAddr)
+	if peer != "" {
+		addr, err := netip.ParseAddr(peer)
+		if err != nil || !isTrustedProxy(addr, trustedProxies) {
+			return peer
+		}
+	}
+	if values := header.Values(headerForwardedFor); len(values) > 0 {
+		if addr, ok := clientFromForwardedFor(values, trustedProxies); ok {
+			return addr.String()
+		}
+		return peer
+	}
+	if addr, ok := parseForwardedAddr(header.Get(HeaderRealIP)); ok {
+		return addr.String()
+	}
+	return peer
+}
+
+// clientFromForwardedFor returns the rightmost X-Forwarded-For hop that is not
+// a trusted proxy, or the leftmost hop when every hop is trusted. A hop that is
+// not an address makes the whole header unusable.
+func clientFromForwardedFor(values []string, trustedProxies []netip.Prefix) (netip.Addr, bool) {
+	var hops []string
+	for _, value := range values {
+		hops = append(hops, strings.Split(value, ",")...)
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		addr, ok := parseForwardedAddr(hops[i])
+		if !ok {
+			return netip.Addr{}, false
+		}
+		if i == 0 || !isTrustedProxy(addr, trustedProxies) {
+			return addr, true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+// parseForwardedAddr accepts a bare address or one with a port, which some
+// proxies write into X-Forwarded-For.
+func parseForwardedAddr(value string) (netip.Addr, bool) {
+	value = strings.TrimSpace(value)
+	if addr, err := netip.ParseAddr(value); err == nil {
+		return addr.Unmap(), true
+	}
+	if addrPort, err := netip.ParseAddrPort(value); err == nil {
+		return addrPort.Addr().Unmap(), true
+	}
+	return netip.Addr{}, false
+}
+
+func isTrustedProxy(addr netip.Addr, trustedProxies []netip.Prefix) bool {
+	addr = addr.Unmap().WithZone("")
+	if addr.IsLoopback() {
+		return true
+	}
+	for _, prefix := range trustedProxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseTrustedProxies parses --trusted-proxies entries. Each entry is a CIDR,
+// or an IP address that stands for that host alone.
+func ParseTrustedProxies(values []string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(value); err == nil {
+			addr = addr.Unmap()
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return nil, errors.Errorf("%q is neither an IP address nor a CIDR", value)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
 }
 
 // StripPort drops the port from a peer address so one audit column holds one
@@ -238,9 +350,9 @@ func StripPort(addr string) string {
 
 // RequestMetadataFromHTTP renders the audit row's request metadata for a caller
 // that arrived over plain HTTP rather than over a connect chain.
-func RequestMetadataFromHTTP(r *http.Request) *storepb.RequestMetadata {
+func RequestMetadataFromHTTP(r *http.Request, trustedProxies []netip.Prefix) *storepb.RequestMetadata {
 	return &storepb.RequestMetadata{
-		CallerIp:                CallerIP(r),
+		CallerIp:                CallerIP(r, trustedProxies),
 		CallerSuppliedUserAgent: r.Header.Get("User-Agent"),
 	}
 }

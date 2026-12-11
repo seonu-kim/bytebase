@@ -9,6 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -121,6 +122,46 @@ func TestAuditRowsPreserveAuthenticatedPrincipalType(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
 			require.Equal(t, common.FormatPrincipalMember(tc.user.Email, tc.user.Type), rows[0].payload.GetUser())
+		})
+	}
+}
+
+func TestAuditRowsResolveCallerIPWithTrustedProxies(t *testing.T) {
+	t.Parallel()
+	in := NewAuditInterceptor(nil, "test-secret", &config.Profile{
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+	})
+
+	for _, tc := range []struct {
+		name     string
+		peerAddr string
+		want     string
+	}{
+		{name: "trusted proxy", peerAddr: "10.0.0.2:4444", want: "198.51.100.9"},
+		{name: "untrusted peer", peerAddr: "203.0.113.5:4444", want: "203.0.113.5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := newAuditTestContext(&common.AuthContext{
+				Audit: true,
+				Resources: []*common.Resource{{
+					Type: common.ResourceTypeWorkspace,
+					ID:   auditTestWorkspace,
+				}},
+			})
+			headers := http.Header{}
+			headers.Set("X-Real-IP", "192.0.2.66")
+			headers.Set("X-Forwarded-For", "198.51.100.9")
+
+			rows, err := in.buildAuditRows(ctx, &auditEntry{
+				request:  &v1pb.QueryRequest{Name: "instances/instance-a/databases/database-a"},
+				method:   v1connect.SQLServiceQueryProcedure,
+				headers:  headers,
+				peerAddr: tc.peerAddr,
+			})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, tc.want, rows[0].payload.GetRequestMetadata().GetCallerIp())
 		})
 	}
 }

@@ -64,6 +64,7 @@ var (
 		ha                  bool
 		saas                bool
 		metricsRemoteAccess bool
+		trustedProxies      []string
 		debug               bool
 		// output logs in json format
 		enableJSONLogging bool
@@ -108,6 +109,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&flags.ha, "ha", false, "run in HA mode")
 	rootCmd.PersistentFlags().BoolVar(&flags.saas, "saas", false, "run in SaaS mode")
 	rootCmd.PersistentFlags().BoolVar(&flags.metricsRemoteAccess, "metrics-remote-access", false, "allow remote clients to access /metrics; enable only when protected by a gateway, firewall, or NetworkPolicy")
+	rootCmd.PersistentFlags().StringSliceVar(&flags.trustedProxies, "trusted-proxies", nil, "comma-separated CIDRs or IPs of the reverse proxies in front of Bytebase. When set, audit logs take the caller IP from X-Forwarded-For or X-Real-IP only on connections from these proxies or loopback, and record the connecting address otherwise. Default to trusting the headers on every connection")
 	rootCmd.PersistentFlags().BoolVar(&flags.debug, "debug", false, "enable debug level log")
 	rootCmd.PersistentFlags().BoolVar(&flags.enableJSONLogging, "enable-json-logging", false, "enable output logs in bytebase in json format")
 	rootCmd.PersistentFlags().Uint64Var(&flags.memoryProfileThreshold, "memory-profile-threshold", 0, "the threshold of memory usage in bytes to trigger a memory profile")
