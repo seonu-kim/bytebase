@@ -1163,11 +1163,11 @@ func GetListInstanceFilter(filter string) (*qb.Query, error) {
 			return qb.Q().Space("instance.metadata->>'engine' = ?", engine), nil
 		case "host":
 			return qb.Q().Space(
-				`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('host', ?))`,
+				`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('host', ?::text))`,
 				value.(string)), nil
 		case "port":
 			return qb.Q().Space(
-				`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('port', ?))`,
+				`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('port', ?::text))`,
 				value.(string)), nil
 		case "project":
 			projectID, err := common.GetProjectID(value.(string))

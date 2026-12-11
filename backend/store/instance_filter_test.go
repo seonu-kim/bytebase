@@ -41,6 +41,18 @@ func TestGetListInstanceFilter(t *testing.T) {
 			wantArgs: []any{"%543%"},
 		},
 		{
+			name:     "host equals",
+			filter:   `host == "127.0.0.1"`,
+			wantSQL:  "(instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('host', $1::text)))",
+			wantArgs: []any{"127.0.0.1"},
+		},
+		{
+			name:     "port equals",
+			filter:   `port == "54321"`,
+			wantSQL:  "(instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('port', $1::text)))",
+			wantArgs: []any{"54321"},
+		},
+		{
 			name:        "matches is unsupported",
 			filter:      `name.matches("sample")`,
 			wantErr:     true,
