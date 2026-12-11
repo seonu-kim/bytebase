@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"strings"
 
 	"google.golang.org/grpc"
@@ -262,9 +265,8 @@ func configureGrpcRouters(
 	connectHandlers[reflectAlphaPath] = reflectAlphaHandler
 
 	// REST gateway proxy.
-	grpcEndpoint := fmt.Sprintf(":%d", profile.Port)
 	grpcConn, err := grpc.NewClient(
-		grpcEndpoint,
+		gatewayDialTarget(profile.ListenAddress, profile.Port),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(100*1024*1024), // Set MaxCallRecvMsgSize to 100M so that users can receive up to 100M via REST calls.
@@ -388,4 +390,14 @@ func configureGrpcRouters(
 	}
 
 	return internalMCPMux, nil
+}
+
+// gatewayDialTarget is the address the REST gateway dials to reach this
+// server's own gRPC handlers. A server bound to every interface is reached on
+// localhost; a server bound to one address listens nowhere else.
+func gatewayDialTarget(listenAddress string, port int) string {
+	if addr, err := netip.ParseAddr(listenAddress); err == nil && !addr.IsUnspecified() {
+		return net.JoinHostPort(listenAddress, strconv.Itoa(port))
+	}
+	return fmt.Sprintf(":%d", port)
 }

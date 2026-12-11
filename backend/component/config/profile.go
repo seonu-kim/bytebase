@@ -23,6 +23,9 @@ type Profile struct {
 	DatastorePort int
 	// Port is the binding port for the server.
 	Port int
+	// ListenAddress is the IP address the server binds. Empty binds every
+	// interface.
+	ListenAddress string
 	// When we are running in SaaS mode, some features are not allowed to edit by users.
 	SaaS bool
 	// MetricsRemoteAccess allows non-loopback clients to scrape /metrics.
