@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"strconv"
 	"sync"
 	"time"
 
@@ -355,7 +356,7 @@ func (s *Server) Run(ctx context.Context, port int) error {
 	mmm := monitor.NewMemoryMonitor(s.profile)
 	go mmm.Run(ctx, &s.runnerWG)
 
-	address := fmt.Sprintf(":%d", port)
+	address := net.JoinHostPort(s.profile.ListenAddress, strconv.Itoa(port))
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err

@@ -14,6 +14,7 @@ func getBaseProfile(dataDir string) *config.Profile {
 		ExternalURL:                flags.externalURL,
 		Port:                       flags.port,     // Using flags.port as our gRPC server port.
 		DatastorePort:              flags.port + 2, // Using flags.port + 2 as our datastore port.
+		ListenAddress:              flags.listenAddress,
 		HA:                         flags.ha,
 		SaaS:                       flags.saas,
 		SQLReviewV2:                flags.saas,

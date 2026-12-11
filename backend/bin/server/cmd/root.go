@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 
 	"github.com/jackc/pgconn"
@@ -59,6 +61,7 @@ var (
 	flags struct {
 		// Used for Bytebase command line config
 		port                int
+		listenAddress       string
 		externalURL         string
 		dataDir             string
 		ha                  bool
@@ -100,6 +103,7 @@ func init() {
 	// In the release build, Bytebase bundles frontend and backend together and runs on a single port as a mono server.
 	// During development, Bytebase frontend runs on a separate port.
 	rootCmd.PersistentFlags().IntVar(&flags.port, "port", 8080, "port where Bytebase server runs. Default to 80")
+	rootCmd.PersistentFlags().StringVar(&flags.listenAddress, "listen-address", "", "IP address where Bytebase server listens, such as 127.0.0.1 to accept connections only from the same host. Default to all interfaces")
 	// When running the release build in production, most of the time, users would not expose Bytebase directly to the public.
 	// Instead they would configure a gateway to forward the traffic to Bytebase. Users need to set --external-url to the address
 	// exposed on that gateway accordingly.
@@ -136,12 +140,26 @@ func checkDataDir() error {
 }
 
 // Check the port availability by trying to bind and immediately release it.
-func checkPort(port int) error {
-	l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
+// An empty host checks every interface.
+func checkPort(host string, port int) error {
+	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}
 	return l.Close()
+}
+
+// validateListenAddress accepts an empty address or an IP literal, so the bound
+// address is explicit: a host name would bind only one of the addresses it
+// resolves to.
+func validateListenAddress(address string) error {
+	if address == "" {
+		return nil
+	}
+	if _, err := netip.ParseAddr(address); err != nil {
+		return errors.Errorf("%q is not an IP address", address)
+	}
+	return nil
 }
 
 func start() {
@@ -155,6 +173,11 @@ func start() {
 	slog.SetDefault(slog.New(log.NewContextHandler(handler)))
 
 	var err error
+
+	if err := validateListenAddress(flags.listenAddress); err != nil {
+		slog.Error("invalid --listen-address", log.BBError(err))
+		return
+	}
 
 	if flags.externalURL != "" {
 		flags.externalURL, err = config.NormalizeExternalURL(flags.externalURL)
@@ -180,12 +203,12 @@ func start() {
 	// Strangely, when the port is unavailable, echo server would return OK response for /healthz
 	// and then complain unable to bind port. Thus we cannot rely on checking /healthz. As a
 	// workaround, we check whether the port is available here.
-	if err := checkPort(flags.port); err != nil {
+	if err := checkPort(flags.listenAddress, flags.port); err != nil {
 		slog.Error(fmt.Sprintf("server port %d is not available", flags.port), log.BBError(err))
 		return
 	}
 	if profile.UseEmbedDB() {
-		if err := checkPort(profile.DatastorePort); err != nil {
+		if err := checkPort("", profile.DatastorePort); err != nil {
 			slog.Error(fmt.Sprintf("database port %d is not available", profile.DatastorePort), log.BBError(err))
 			return
 		}
