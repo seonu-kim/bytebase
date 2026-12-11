@@ -53,7 +53,7 @@ func (s *Server) refuseConnection(c *echo.Context, delegated auth.DelegatedMCPCr
 			Code:    int32(codes.PermissionDenied),
 			Message: reason,
 		},
-		RequestMetadata: audit.RequestMetadataFromHTTP(c.Request()),
+		RequestMetadata: audit.RequestMetadataFromHTTP(c.Request(), s.profile.TrustedProxies),
 		// The grant this token carries, and no correlation ID. That field is
 		// session-scoped, and this refusal is decided before the SDK resolves a
 		// session: an initial connection has none, and a mid-session refusal

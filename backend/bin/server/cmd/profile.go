@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/component/audit"
 	"github.com/bytebase/bytebase/backend/component/config"
 )
 
@@ -39,7 +41,13 @@ func resolveProfile() (*config.Profile, error) {
 	if err := checkDataDir(); err != nil {
 		return nil, err
 	}
-	return activeProfile(flags.dataDir), nil
+	trustedProxies, err := audit.ParseTrustedProxies(flags.trustedProxies)
+	if err != nil {
+		return nil, errors.Wrap(err, "invalid --trusted-proxies")
+	}
+	profile := activeProfile(flags.dataDir)
+	profile.TrustedProxies = trustedProxies
+	return profile, nil
 }
 
 func isDocker() bool {

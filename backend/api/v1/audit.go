@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"strings"
 	"time"
@@ -280,7 +281,7 @@ func (in *AuditInterceptor) buildAuditRows(ctx context.Context, e *auditEntry) (
 		return nil, connect.NewError(connect.CodeInternal, errors.New("auth context not found"))
 	}
 
-	requestMetadata := getRequestMetadataFromHeaders(e.headers, e.peerAddr)
+	requestMetadata := getRequestMetadataFromHeaders(e.headers, e.peerAddr, in.profile.TrustedProxies)
 
 	// Build the list of parents to audit under. Normally these come from the
 	// ACL interceptor via authContext.Resources. For audited methods that run
@@ -565,15 +566,9 @@ func needAudit(ctx context.Context) bool {
 }
 
 // getRequestMetadataFromHeaders extracts request metadata from HTTP headers for ConnectRPC.
-func getRequestMetadataFromHeaders(headers http.Header, peerAddr string) *storepb.RequestMetadata {
-	// The forwarding headers first, then the peer address ConnectRPC reports
-	// for a direct connection.
-	callerIP := audit.CallerIPFromHeaders(headers)
-	if callerIP == "" {
-		callerIP = audit.StripPort(peerAddr)
-	}
+func getRequestMetadataFromHeaders(headers http.Header, peerAddr string, trustedProxies []netip.Prefix) *storepb.RequestMetadata {
 	return &storepb.RequestMetadata{
-		CallerIp:                callerIP,
+		CallerIp:                audit.ResolveCallerIP(headers, peerAddr, trustedProxies),
 		CallerSuppliedUserAgent: headers.Get("User-Agent"),
 	}
 }

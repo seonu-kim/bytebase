@@ -513,7 +513,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		// Normalize the resolved address onto the request so the per-request
 		// path sees it too: receiving middleware gets each request's headers,
 		// but never its peer address.
-		resolvedIP := audit.CallerIP(c.Request())
+		resolvedIP := audit.CallerIP(c.Request(), s.profile.TrustedProxies)
 		c.Request().Header.Set(audit.HeaderRealIP, resolvedIP)
 		ctx = withCallerIP(ctx, resolvedIP)
 		ctx = withSessionBinding(ctx, sessionBinding{

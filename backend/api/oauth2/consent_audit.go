@@ -80,7 +80,7 @@ func (s *Service) refuseConsentByCeiling(c *echo.Context, attempt consentAttempt
 // The row is written here for the same reason the connection gate writes its
 // own: this route is echo, so no interceptor sees it.
 func (s *Service) refuseConsent(c *echo.Context, attempt consentAttempt, verdict auth.MCPCeilingVerdict) error {
-	row := consentRefusalRow(attempt, verdict, audit.RequestMetadataFromHTTP(c.Request()))
+	row := consentRefusalRow(attempt, verdict, audit.RequestMetadataFromHTTP(c.Request(), s.profile.TrustedProxies))
 	audit.RecordOutOfBandAudit(c.Request().Context(), s.store,
 		s.profile.RuntimeEnableAuditLogStdout.Load(), attempt.user.workspaceID, row)
 	return c.HTML(http.StatusForbidden, consentRefusedHTML(verdict, attempt.redirectURI, attempt.state))

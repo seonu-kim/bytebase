@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -168,21 +169,21 @@ func TestApiRequestMintsCredentialPerCall(t *testing.T) {
 }
 
 // TestInternalRequestCarriesCallerIP pins that audit keeps seeing who made an
-// MCP-originated call. The audit interceptor derives caller IP from
-// X-Real-IP -> X-Forwarded-For -> peer address; on an in-memory request all
-// three are empty unless the boundary carries the inbound caller's IP forward,
-// so audit rows for MCP actions would record no origin at all. (The retired
-// loopback transport did no better: it recorded the 127.0.0.1 socket, never the
-// real client.)
+// MCP-originated call. The audit interceptor derives caller IP from the
+// forwarding headers and the peer address (audit.ResolveCallerIP); on an
+// in-memory request all of them are empty unless the boundary carries the
+// inbound caller's IP forward, so audit rows for MCP actions would record no
+// origin at all. (The retired loopback transport did no better: it recorded the
+// 127.0.0.1 socket, never the real client.)
 func TestInternalRequestCarriesCallerIP(t *testing.T) {
 	const secret = "test-secret-key"
-	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
 
 	tests := []struct {
-		name       string
-		headers    map[string]string
-		remoteAddr string
-		want       string
+		name           string
+		headers        map[string]string
+		remoteAddr     string
+		trustedProxies []netip.Prefix
+		want           string
 	}{
 		{
 			name:       "X-Real-IP wins",
@@ -201,10 +202,25 @@ func TestInternalRequestCarriesCallerIP(t *testing.T) {
 			remoteAddr: "10.0.0.1:4444",
 			want:       "10.0.0.1",
 		},
+		{
+			name:           "trusted proxy forwards the client",
+			headers:        map[string]string{"X-Forwarded-For": "198.51.100.9"},
+			remoteAddr:     "10.0.0.1:4444",
+			trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+			want:           "198.51.100.9",
+		},
+		{
+			name:           "untrusted peer cannot claim an address",
+			headers:        map[string]string{"X-Real-IP": "203.0.113.7", "X-Forwarded-For": "198.51.100.9"},
+			remoteAddr:     "192.0.2.1:4444",
+			trustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+			want:           "192.0.2.1",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com", TrustedProxies: tc.trustedProxies}
 			var capturedIP string
 			stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				capturedIP = r.Header.Get("X-Real-IP")
