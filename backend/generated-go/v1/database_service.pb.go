@@ -698,6 +698,8 @@ type ListDatabasesRequest struct {
 	// - engine: the database engine, check Engine enum for values. Support "==", "in [xx]", "!(in [xx])" operator.
 	// - exclude_unassigned: should be "true" or "false", will not show unassigned databases if it's true, support "==" operator.
 	// - table: filter by the database table, support "==" and ".contains()" operator.
+	// - host: the host of the database's instance, support "==" and ".contains()" operator.
+	// - port: the port of the database's instance, support "==" and ".contains()" operator.
 	// - labels.{key}: the database label, support "==" and "in" operators.
 	//
 	// For example:
@@ -713,12 +715,17 @@ type ListDatabasesRequest struct {
 	// exclude_unassigned == true
 	// table == "sample"
 	// table.contains("sam")
+	// host == "127.0.0.1"
+	// host.contains("127.0")
+	// port == "54321"
+	// port.contains("543")
 	// labels.environment == "production"
 	// labels.region == "asia"
 	// labels.region in ["asia", "europe"]
 	//
 	// You can combine filter conditions like:
 	// environment == "environments/prod" && name.contains("employee")
+	// host == "127.0.0.1" && port == "54321"
 	Filter string `protobuf:"bytes,4,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Show deleted database if specified.
 	ShowDeleted bool `protobuf:"varint,5,opt,name=show_deleted,json=showDeleted,proto3" json:"show_deleted,omitempty"`

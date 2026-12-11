@@ -808,6 +808,8 @@ func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {
 			return qb.Q().Space("instance.metadata->>'engine' = ?", engine.String()), nil
 		case "name":
 			return qb.Q().Space("db.name = ?", value), nil
+		case "host", "port":
+			return dataSourceFieldEquals(variable.(string), value)
 		case "exclude_unassigned":
 			if excludeUnassigned, ok := value.(bool); excludeUnassigned && ok {
 				return qb.Q().Space("db.project != ? AND db.project != 'default'", common.DefaultProjectID(workspace)), nil
@@ -872,19 +874,19 @@ func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {
 				if !ok {
 					return nil, errors.Errorf("expect string, got %T, hint: filter literals should be string", value)
 				}
-				strValue = strings.ToLower(strValue)
-
 				switch variable {
 				case "name":
-					return qb.Q().Space("LOWER(db.name) LIKE ? ESCAPE '\\'", containsPattern(strValue)), nil
+					return qb.Q().Space("LOWER(db.name) LIKE ? ESCAPE '\\'", containsPattern(strings.ToLower(strValue))), nil
 				case "table":
 					return qb.Q().Space(`EXISTS (
 						SELECT 1
 						FROM json_array_elements(ds.metadata->'schemas') AS s,
 						 	 json_array_elements(s->'tables') AS t
-						WHERE t->>'name' LIKE ? ESCAPE '\')`, containsPattern(strValue)), nil
+						WHERE t->>'name' LIKE ? ESCAPE '\')`, containsPattern(strings.ToLower(strValue))), nil
+				case "host", "port":
+					return dataSourceFieldContains(variable, strValue), nil
 				default:
-					return nil, errors.Errorf(`only "name" or "table" support %q operator, but found %q`, celoverloads.Contains, variable)
+					return nil, errors.Errorf(`only "name", "table", "host" or "port" support %q operator, but found %q`, celoverloads.Contains, variable)
 				}
 			case celoperators.In:
 				variable, value := getVariableAndValueFromExpr(expr)
