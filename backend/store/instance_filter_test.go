@@ -53,6 +53,12 @@ func TestGetListInstanceFilter(t *testing.T) {
 			wantArgs: []any{"54321"},
 		},
 		{
+			name:        "port must be a string",
+			filter:      `port == 54321`,
+			wantErr:     true,
+			errContains: "filter literals should be string",
+		},
+		{
 			name:        "matches is unsupported",
 			filter:      `name.matches("sample")`,
 			wantErr:     true,

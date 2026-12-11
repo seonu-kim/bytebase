@@ -27759,6 +27759,8 @@ Supported filter:
 - engine: the database engine, check Engine enum for values. Support &#34;==&#34;, &#34;in [xx]&#34;, &#34;!(in [xx])&#34; operator.
 - exclude_unassigned: should be &#34;true&#34; or &#34;false&#34;, will not show unassigned databases if it&#39;s true, support &#34;==&#34; operator.
 - table: filter by the database table, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- host: the host of the database&#39;s instance, support &#34;==&#34; and &#34;.contains()&#34; operator.
+- port: the port of the database&#39;s instance, support &#34;==&#34; and &#34;.contains()&#34; operator.
 - labels.{key}: the database label, support &#34;==&#34; and &#34;in&#34; operators.
 
 For example:
@@ -27774,12 +27776,17 @@ engine in [&#34;MYSQL&#34;, &#34;POSTGRES&#34;]
 exclude_unassigned == true
 table == &#34;sample&#34;
 table.contains(&#34;sam&#34;)
+host == &#34;127.0.0.1&#34;
+host.contains(&#34;127.0&#34;)
+port == &#34;54321&#34;
+port.contains(&#34;543&#34;)
 labels.environment == &#34;production&#34;
 labels.region == &#34;asia&#34;
 labels.region in [&#34;asia&#34;, &#34;europe&#34;]
 
 You can combine filter conditions like:
-environment == &#34;environments/prod&#34; &amp;&amp; name.contains(&#34;employee&#34;) </p></td>
+environment == &#34;environments/prod&#34; &amp;&amp; name.contains(&#34;employee&#34;)
+host == &#34;127.0.0.1&#34; &amp;&amp; port == &#34;54321&#34; </p></td>
                 </tr>
               
                 <tr>

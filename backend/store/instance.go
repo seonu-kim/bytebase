@@ -1161,14 +1161,8 @@ func GetListInstanceFilter(filter string) (*qb.Query, error) {
 			}
 			engine := convertEngine(v1pb.Engine(v1Engine))
 			return qb.Q().Space("instance.metadata->>'engine' = ?", engine), nil
-		case "host":
-			return qb.Q().Space(
-				`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('host', ?::text))`,
-				value.(string)), nil
-		case "port":
-			return qb.Q().Space(
-				`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('port', ?::text))`,
-				value.(string)), nil
+		case "host", "port":
+			return dataSourceFieldEquals(variable.(string), value)
 		case "project":
 			projectID, err := common.GetProjectID(value.(string))
 			if err != nil {
@@ -1262,9 +1256,7 @@ func GetListInstanceFilter(filter string) (*qb.Query, error) {
 				case "resource_id":
 					return qb.Q().Space("LOWER(instance.resource_id) LIKE ? ESCAPE '\\'", containsPattern(strings.ToLower(strValue))), nil
 				case "host", "port":
-					return qb.Q().Space(
-						fmt.Sprintf(`EXISTS (SELECT 1 FROM jsonb_array_elements(instance.metadata -> 'dataSources') AS ds WHERE ds ->> '%s' LIKE ? ESCAPE '\')`, variable),
-						containsPattern(strValue)), nil
+					return dataSourceFieldContains(variable, strValue), nil
 				default:
 					return nil, errors.Errorf("unsupport variable %q", variable)
 				}
@@ -1299,6 +1291,27 @@ func GetListInstanceFilter(filter string) (*qb.Query, error) {
 		return nil, err
 	}
 	return qb.Q().Space("(?)", q), nil
+}
+
+// dataSourceFieldEquals matches an instance with a data source whose field
+// equals value, for the instance and database filters. field is interpolated
+// into the SQL, so callers pass only "host" or "port".
+func dataSourceFieldEquals(field string, value any) (*qb.Query, error) {
+	strValue, ok := value.(string)
+	if !ok {
+		return nil, errors.Errorf("expect string, got %T, hint: filter literals should be string", value)
+	}
+	return qb.Q().Space(
+		fmt.Sprintf(`instance.metadata -> 'dataSources' @> jsonb_build_array(jsonb_build_object('%s', ?::text))`, field),
+		strValue), nil
+}
+
+// dataSourceFieldContains matches an instance with a data source whose field
+// contains value. field is interpolated as in dataSourceFieldEquals.
+func dataSourceFieldContains(field, value string) *qb.Query {
+	return qb.Q().Space(
+		fmt.Sprintf(`EXISTS (SELECT 1 FROM jsonb_array_elements(instance.metadata -> 'dataSources') AS ds WHERE ds ->> '%s' LIKE ? ESCAPE '\')`, field),
+		containsPattern(value))
 }
 
 func convertEngine(engine v1pb.Engine) string {
